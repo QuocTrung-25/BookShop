@@ -46,14 +46,15 @@
     <!-- TAB 2: QUẢN LÝ SÁCH -->
     <div id="tab-admin-books" class="d-none">
         <div class="card p-3 mb-4 shadow-sm">
-            <h5>Thêm sách mới</h5>
+            <h5 id="bookFormTitle">Thêm sách mới</h5>
             <div class="row g-2">
                 <div class="col-md-3"><input id="bTitle" class="form-control" placeholder="Tên sách"></div>
                 <div class="col-md-2"><input id="bAuthor" class="form-control" placeholder="Tác giả"></div>
                 <div class="col-md-2"><input id="bPrice" type="number" class="form-control" placeholder="Giá bán"></div>
                 <div class="col-md-2"><input id="bStock" type="number" class="form-control" placeholder="Tồn kho"></div>
                 <div class="col-md-2"><select id="bCat" class="form-select"></select></div>
-                <div class="col-md-1"><button class="btn btn-primary w-100" onclick="addBook()">Thêm</button></div>
+                <div class="col-md-1"><button id="saveBookButton" class="btn btn-primary w-100" onclick="saveBook()">Thêm</button></div>
+                <div class="col-12"><button id="cancelEditButton" class="btn btn-secondary btn-sm d-none" onclick="cancelEdit()">Hủy sửa</button></div>
             </div>
         </div>
         <table class="table table-bordered bg-white">
@@ -74,7 +75,9 @@
 
 <script>
     let books = [];
+    let adminBooks = [];
     let cart = [];
+    let editingBookId = null;
 
     function showTab(tab) {
         ['store', 'admin-books', 'admin-orders'].forEach(t => document.getElementById('tab-' + t).classList.add('d-none'));
@@ -110,12 +113,17 @@
             </div>
         `).join('');
 
-        document.getElementById('adminBookTable').innerHTML = books.map(b => `
+        const adminRes = await fetch('/api/books');
+        adminBooks = await adminRes.json();
+        document.getElementById('adminBookTable').innerHTML = adminBooks.map(b => `
             <tr>
                 <td>${b.id}</td><td>${b.title}</td><td>${b.author}</td>
                 <td>${b.category ? b.category.name : ''}</td>
                 <td>${b.price.toLocaleString()} đ</td><td>${b.stock}</td>
-                <td><button class="btn btn-sm btn-danger" onclick="deleteBook(${b.id})">Xóa</button></td>
+                <td>
+                    <button class="btn btn-sm btn-warning me-1" onclick="editBook(${b.id})">Sửa</button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteBook(${b.id})">Xóa</button>
+                </td>
             </tr>
         `).join('');
     }
@@ -168,24 +176,79 @@
         }
     }
 
-    async function addBook() {
-        const payload = {
+    function getBookFormPayload() {
+        return {
             title: document.getElementById('bTitle').value,
             author: document.getElementById('bAuthor').value,
             price: parseFloat(document.getElementById('bPrice').value),
             stock: parseInt(document.getElementById('bStock').value),
             category: { id: parseInt(document.getElementById('bCat').value) }
         };
-        await fetch('/api/books', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        loadBooks();
+    }
+
+    async function saveBook() {
+        const payload = {
+            ...getBookFormPayload()
+        };
+        try {
+            const res = await fetch(editingBookId === null ? '/api/books' : '/api/books/' + editingBookId, {
+                method: editingBookId === null ? 'POST' : 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) throw new Error(await getErrorMessage(res));
+            alert(editingBookId === null ? 'Thêm sách thành công.' : 'Cập nhật sách thành công.');
+            cancelEdit();
+            await loadBooks();
+        } catch (error) {
+            alert('Không thể lưu sách: ' + error.message);
+        }
+    }
+
+    function editBook(id) {
+        const book = adminBooks.find(b => b.id === id);
+        if (!book) return alert('Không tìm thấy thông tin sách. Vui lòng tải lại trang.');
+        editingBookId = id;
+        document.getElementById('bTitle').value = book.title;
+        document.getElementById('bAuthor').value = book.author;
+        document.getElementById('bPrice').value = book.price;
+        document.getElementById('bStock').value = book.stock;
+        document.getElementById('bCat').value = book.category ? book.category.id : '';
+        document.getElementById('bookFormTitle').innerText = 'Sửa thông tin sách';
+        document.getElementById('saveBookButton').innerText = 'Lưu';
+        document.getElementById('cancelEditButton').classList.remove('d-none');
+        document.getElementById('bTitle').focus();
+    }
+
+    function cancelEdit() {
+        editingBookId = null;
+        document.getElementById('bTitle').value = '';
+        document.getElementById('bAuthor').value = '';
+        document.getElementById('bPrice').value = '';
+        document.getElementById('bStock').value = '';
+        document.getElementById('bookFormTitle').innerText = 'Thêm sách mới';
+        document.getElementById('saveBookButton').innerText = 'Thêm';
+        document.getElementById('cancelEditButton').classList.add('d-none');
     }
 
     async function deleteBook(id) {
-        await fetch('/api/books/' + id, { method: 'DELETE' });
-        loadBooks();
+        if (!confirm('Bạn có chắc muốn xóa sách này?')) return;
+        try {
+            const res = await fetch('/api/books/' + id, { method: 'DELETE' });
+            if (!res.ok) throw new Error(await getErrorMessage(res));
+            await loadBooks();
+        } catch (error) {
+            alert('Không thể xóa sách: ' + error.message);
+        }
+    }
+
+    async function getErrorMessage(res) {
+        try {
+            const data = await res.json();
+            return data.message || data.error || 'Lỗi máy chủ (' + res.status + ').';
+        } catch (error) {
+            return 'Lỗi máy chủ (' + res.status + ').';
+        }
     }
 
     async function loadOrders() {
